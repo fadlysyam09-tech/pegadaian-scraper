@@ -1,0 +1,33 @@
+name: Save Pegadaian Page
+
+on:
+  schedule:
+    - cron: "15,45 * * * *"   # cek tiap menit ke 15 dan menit 45
+  workflow_dispatch:
+
+jobs:
+  savepage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+
+      - run: npm install puppeteer
+
+      - name: Run Puppeteer script
+        run: node savepage.js
+
+      - name: Upload via FTP
+        if: success() # hanya jalan kalau savepage.js tidak exit(1)
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.4
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          local-dir: ./output/
+          server-dir: /public_html/pegadaian/
+          dangerous-clean-slate: false   # ⬅️ ini mencegah file lama dihapus

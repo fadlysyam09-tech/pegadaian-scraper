@@ -1,0 +1,9 @@
+{
+  "name": "pegadaian-scraper",
+  "version": "1.0.0",
+  "main": "savepage.js",
+  "license": "MIT",
+  "dependencies": {
+    "puppeteer": "^22.6.0"
+  }
+}
