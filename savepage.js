@@ -4,7 +4,8 @@ const crypto = require('crypto');
 
 (async () => {
   const OUTPUT_DIR = './output';
-  const URL = 'https://pegadaian.co.id/produk/harga-emas-batangan-dan-tabungan-tabungan-emas';
+  const BASE_URL = 'https://pegadaian.co.id/produk/harga-emas-batangan-dan-tabungan-tabungan-emas';
+  const URL = `${BASE_URL}?_=${Date.now()}`;
 
   if (!fs.existsSync(OUTPUT_DIR)) {
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
@@ -25,9 +26,11 @@ const crypto = require('crypto');
 
   const page = await browser.newPage();
 
+  await page.setCacheEnabled(false);
+
   await page.setViewport({
     width: 1366,
-    height: 1200
+    height: 1400
   });
 
   await page.setUserAgent(
@@ -35,7 +38,9 @@ const crypto = require('crypto');
   );
 
   await page.setExtraHTTPHeaders({
-    'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7'
+    'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+    'Cache-Control': 'no-cache',
+    'Pragma': 'no-cache'
   });
 
   page.setDefaultNavigationTimeout(120000);
@@ -46,30 +51,47 @@ const crypto = require('crypto');
 
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        console.log(`➡️ Membuka halaman harga emas Pegadaian... percobaan ${attempt}`);
+        console.log(`➡️ Membuka halaman Pegadaian... percobaan ${attempt}`);
+        console.log(`URL: ${URL}`);
 
         await page.goto(URL, {
           waitUntil: 'domcontentloaded',
           timeout: 120000
         });
 
-        console.log('⏳ Menunggu render halaman...');
-        await delay(15000);
+        await delay(10000);
+
+        // Scroll bertahap agar komponen bawah ikut render
+        for (let i = 0; i < 8; i++) {
+          await page.evaluate(() => window.scrollBy(0, window.innerHeight));
+          await delay(1500);
+        }
 
         await page.waitForFunction(() => {
-          const text = document.body.innerText.toLowerCase();
-
-          return (
-            text.includes('harga emas') ||
-            text.includes('antam') ||
-            text.includes('ubs') ||
-            text.includes('galeri 24')
-          );
-        }, {
-          timeout: 90000
-        });
+          const text = document.body.innerText;
+          return text.includes('Harga Tabungan Emas') &&
+                 text.includes('Diperbarui') &&
+                 text.includes('Beli Emas') &&
+                 text.includes('Jual Emas') &&
+                 text.includes('Rp');
+        }, { timeout: 90000 });
 
         await delay(5000);
+
+        const bodyText = await page.evaluate(() => document.body.innerText);
+
+        fs.writeFileSync(`${OUTPUT_DIR}/debug_body_text.txt`, bodyText, 'utf8');
+
+        const match = bodyText.match(
+          /Harga Tabungan Emas[\s\S]*?Diperbarui\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+\d{2}:\d{2}:\d{2}/i
+        );
+
+        if (!match) {
+          throw new Error('Waktu update Harga Tabungan Emas tidak ditemukan.');
+        }
+
+        console.log('✅ Bagian tabungan emas ditemukan:');
+        console.log(match[0]);
 
         success = true;
         break;
@@ -82,57 +104,38 @@ const crypto = require('crypto');
         }).catch(() => {});
 
         if (attempt < 3) {
-          console.log('⏳ Tunggu 20 detik sebelum mencoba ulang...');
           await delay(20000);
         }
       }
     }
 
     if (!success) {
-      console.error('❌ Gagal memuat data harga emas.');
+      console.error('❌ Gagal memuat data tabungan emas.');
       await browser.close();
       process.exit(1);
     }
 
-    const html = await page.content();
+    const html = await page.evaluate(() => document.documentElement.outerHTML);
     const bodyText = await page.evaluate(() => document.body.innerText);
 
-    fs.writeFileSync(`${OUTPUT_DIR}/debug_body_text.txt`, bodyText, 'utf8');
+    const tabunganMatch = bodyText.match(
+      /Harga Tabungan Emas[\s\S]*?Diperbarui\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+\d{2}:\d{2}:\d{2}/i
+    );
 
-    const lowerHtml = html.toLowerCase();
-    const lowerText = bodyText.toLowerCase();
-
-    const hasGoldData =
-      lowerHtml.includes('antam') ||
-      lowerHtml.includes('ubs') ||
-      lowerHtml.includes('galeri 24') ||
-      lowerText.includes('antam') ||
-      lowerText.includes('ubs') ||
-      lowerText.includes('galeri 24');
-
-    const hasPrice =
-      lowerHtml.includes('rp') ||
-      lowerText.includes('rp');
-
-    if (!hasGoldData || !hasPrice) {
-      console.error('❌ HTML berhasil diambil, tapi data emas/harga tidak ditemukan.');
-
-      await page.screenshot({
-        path: `${OUTPUT_DIR}/debug_failed.png`,
-        fullPage: true
-      });
-
+    if (!tabunganMatch) {
+      console.error('❌ HTML berhasil diambil, tapi waktu tabungan emas tidak valid.');
       fs.writeFileSync(`${OUTPUT_DIR}/debug_failed.html`, html, 'utf8');
-
       await browser.close();
       process.exit(1);
     }
+
+    console.log('✅ Waktu tabungan emas yang akan disimpan:');
+    console.log(tabunganMatch[0]);
 
     const newHash = crypto.createHash('md5').update(html).digest('hex');
     const hashFile = `${OUTPUT_DIR}/last_hash.txt`;
 
     let oldHash = null;
-
     if (fs.existsSync(hashFile)) {
       oldHash = fs.readFileSync(hashFile, 'utf8').trim();
     }
@@ -151,7 +154,6 @@ const crypto = require('crypto');
       fullPage: true
     });
 
-    console.log('✅ Data harga emas ditemukan.');
     console.log('✅ HTML berhasil disimpan di ./output/harga_emas_pegadaian.html');
   } catch (err) {
     console.error('❌ Error utama:', err.message);
